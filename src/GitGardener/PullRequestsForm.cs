@@ -24,7 +24,7 @@ sealed class PullRequestsForm : Form
     readonly Button _merge = new() { Text = "선택 머지", AutoSize = true };
     readonly Button _open = new() { Text = "브라우저에서 열기", AutoSize = true };
     readonly Label _status = new() { AutoSize = true, Padding = new Padding(10, 6, 0, 0) };
-    readonly Label _mergeResult = new() { AutoSize = true };
+    readonly Label _mergeResult = new() { Dock = DockStyle.Fill, AutoSize = true };
 
     bool _busy;
 
@@ -114,7 +114,7 @@ sealed class PullRequestsForm : Form
         _mergeResult.Text = "";
         SetBusy(true, "머지 중");
         var merged = 0;
-        var failed = 0;
+        var failures = new List<string>();
         foreach (var pr in picked)
         {
             try
@@ -132,8 +132,9 @@ sealed class PullRequestsForm : Form
             catch (Exception ex)
             {
                 // 하나가 막혀도 나머지는 계속한다. 충돌이나 검사 실패로 못 머지하는 건이 섞이기 마련이다.
-                failed++;
-                Log.Write($"머지 실패 {pr.Repo}#{pr.Number}: {ex.Message}");
+                var message = $"머지 실패 {pr.Repo}#{pr.Number}: {ex.Message}";
+                failures.Add(message);
+                Log.Write(message);
             }
 
             // 연달아 때리면 API가 거절한다.
@@ -147,7 +148,8 @@ sealed class PullRequestsForm : Form
             }
         }
 
-        _mergeResult.Text = failed == 0 ? $"머지 {merged}건 완료" : $"머지 {merged}건, 실패 {failed}건 (로그 확인)";
+        _mergeResult.Text = failures.Count == 0 ? $"머지 {merged}건 완료"
+            : $"머지 {merged}건, 실패 {failures.Count}건\n{string.Join("\n", failures)}";
         SetBusy(false, "");
         Load();
     }

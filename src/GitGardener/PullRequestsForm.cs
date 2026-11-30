@@ -71,8 +71,9 @@ sealed class PullRequestsForm : Form
         try
         {
             var prs = await Task.Run(() => Runner.ListOpenPullRequestsAsync(_cts.Token), _cts.Token);
+            var picked = _list.CheckedItems.Cast<OpenPr>().Select(p => (p.Repo, p.Number)).ToHashSet();
             _list.Items.Clear();
-            foreach (var pr in prs) _list.Items.Add(pr);
+            foreach (var pr in prs) _list.Items.Add(pr, picked.Contains((pr.Repo, pr.Number)));
             _status.Text = prs.Count == 0 ? "열린 PR이 없습니다." : $"{prs.Count}건";
         }
         catch (OperationCanceledException)

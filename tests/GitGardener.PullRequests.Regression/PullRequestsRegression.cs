@@ -40,6 +40,46 @@ static class Program
         CallAndWait(form, "Load");
         if (status.Text != "읽지 못했습니다: 목록 조회 실패" || !HasText(form, expected))
             throw new InvalidOperationException("목록 조회 실패 시 조회 오류와 이전 머지 결과를 함께 표시해야 합니다.");
+
+        RefreshKeepsCheckedPullRequests();
+    }
+
+    static void RefreshKeepsCheckedPullRequests()
+    {
+        Runner.FailLoad = false;
+        Runner.Open.Clear();
+        using var form = new PullRequestsForm();
+        _ = form.Handle;
+        var list = Field<CheckedListBox>(form, "_list");
+        var first = new OpenPr("owner/repo", 1, "첫 번째", "", false);
+        var second = new OpenPr("owner/repo", 2, "두 번째", "", false);
+        var uncheckedPr = new OpenPr("owner/repo", 3, "미선택", "", false);
+        list.Items.Add(first, true);
+        list.Items.Add(second, true);
+        list.Items.Add(uncheckedPr);
+
+        var updatedFirst = first with { Title = "제목 변경", Conflicting = true };
+        var updatedSecond = second with { Title = "검토 완료" };
+        Runner.Open.AddRange([updatedSecond, uncheckedPr, updatedFirst]);
+        CallAndWait(form, "Load");
+        if (!list.Items.Cast<OpenPr>().SequenceEqual(Runner.Open)
+            || !list.CheckedItems.Cast<OpenPr>().SequenceEqual([updatedSecond, updatedFirst]))
+            throw new InvalidOperationException("순서와 제목, 충돌 여부가 바뀌어도 같은 저장소·번호의 PR 두 건은 체크가 유지되어야 합니다.");
+
+        var otherRepo = new OpenPr("owner/other", 2, "다른 저장소의 같은 번호", "", false);
+        var otherOwner = new OpenPr("other/repo", 1, "다른 소유자의 같은 번호", "", false);
+        var newPr = new OpenPr("owner/repo", 4, "새 PR", "", false);
+        Runner.Open.Clear();
+        Runner.Open.AddRange([otherRepo, otherOwner, newPr, updatedFirst, uncheckedPr]);
+        CallAndWait(form, "Load");
+        if (!list.Items.Cast<OpenPr>().SequenceEqual(Runner.Open)
+            || !list.CheckedItems.Cast<OpenPr>().SequenceEqual([updatedFirst]))
+            throw new InvalidOperationException("닫힌 PR은 사라지고 기존 미선택 PR과 새 PR은 체크되지 않아야 합니다.");
+
+        Runner.Open.Clear();
+        CallAndWait(form, "Load");
+        if (list.Items.Count != 0 || list.CheckedItems.Count != 0)
+            throw new InvalidOperationException("열린 PR이 없으면 목록과 체크가 모두 비어야 합니다.");
     }
 
     static T Field<T>(PullRequestsForm form, string name) =>

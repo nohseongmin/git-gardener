@@ -24,13 +24,16 @@ static class Program
 
         CallAndWait(form, "MergeChecked");
 
-        const string expected = "머지 1건, 실패 1건 (로그 확인)";
+        const string failure = "머지 실패 owner/repo#2: 충돌로 머지할 수 없습니다.";
+        const string expected = "머지 1건, 실패 1건\n" + failure;
         if (MessageBox.Calls != 1 || !Runner.Attempted.SequenceEqual([mergeable, conflicting]))
             throw new InvalidOperationException("선택한 PR 두 건이 승인 후 각각 처리되어야 합니다.");
         if (Runner.Loads != 1 || list.Items.Count != 1 || !ReferenceEquals(list.Items[0], conflicting) || status.Text != "1건")
             throw new InvalidOperationException("머지 후 목록이 새로고침되어 실패한 PR만 남아야 합니다.");
         if (!HasText(form, expected))
-            throw new InvalidOperationException("목록 새로고침 후 '머지 1건, 실패 1건' 결과가 유지되어야 합니다.");
+            throw new InvalidOperationException("한 건 성공 후 다른 PR이 충돌 예외로 실패하면 건수와 실패한 저장소·PR 번호·오류 내용이 창에 함께 표시되어야 합니다.");
+        if (!Log.Messages.Contains(failure))
+            throw new InvalidOperationException("창에 표시한 머지 실패 내용은 기존처럼 로그에도 남아야 합니다.");
 
         CallAndWait(form, "Load");
         if (Runner.Loads != 2 || !HasText(form, expected))
@@ -40,6 +43,13 @@ static class Program
         CallAndWait(form, "Load");
         if (status.Text != "읽지 못했습니다: 목록 조회 실패" || !HasText(form, expected))
             throw new InvalidOperationException("목록 조회 실패 시 조회 오류와 이전 머지 결과를 함께 표시해야 합니다.");
+
+        Runner.FailLoad = false;
+        Runner.Open[0] = conflicting with { Conflicting = false };
+        CallAndWait(form, "Load");
+        CallAndWait(form, "MergeChecked");
+        if (!HasText(form, "머지 1건 완료") || HasText(form, expected) || list.Items.Count != 0)
+            throw new InvalidOperationException("재시도가 모두 성공하면 이전 실패 내역 대신 성공 결과가 표시되고 목록은 비어야 합니다.");
 
         RefreshKeepsCheckedPullRequests();
     }

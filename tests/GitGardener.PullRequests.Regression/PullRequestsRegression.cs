@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace GitGardener;
 
@@ -58,6 +60,67 @@ static class Program
             throw new InvalidOperationException("재시도가 모두 성공하면 이전 실패 내역 대신 성공 결과가 표시되고 목록은 비어야 합니다.");
 
         RefreshKeepsCheckedPullRequests();
+        BrowserFailureShowsCopyableUrl();
+    }
+
+    static void BrowserFailureShowsCopyableUrl()
+    {
+        Runner.Open.Clear();
+        var first = new OpenPr("owner/repo", 1, "첫 번째", "https://example.test/owner/repo/pull/1", false);
+        var second = first with { Number = 2, Url = "https://example.test/owner/repo/pull/2" };
+        Runner.Open.AddRange([first, second]);
+        using var form = new PullRequestsForm();
+        form.Show();
+        CallAndWait(form, "Load");
+        var list = Field<CheckedListBox>(form, "_list");
+        var open = Field<Button>(form, "_open");
+        list.SelectedIndex = -1;
+        open.PerformClick();
+        if (Process.Calls != 0)
+            throw new InvalidOperationException("선택한 PR이 없으면 브라우저를 실행하지 않아야 합니다.");
+
+        Exception[] errors =
+        [
+            new Win32Exception(1155, "기본 브라우저가 없습니다."),
+            new InvalidOperationException("브라우저 실행 상태가 올바르지 않습니다."),
+        ];
+        for (var i = 0; i < errors.Length; i++)
+        {
+            var pr = Runner.Open[i];
+            list.SelectedIndex = i;
+            Process.Failure = errors[i];
+            open.PerformClick();
+
+            var expected = $"브라우저를 열지 못했습니다. 직접 여세요: {errors[i].Message}";
+            if (!HasText(form, expected) || !HasText(form, pr.Url))
+                throw new InvalidOperationException($"{errors[i].GetType().Name}으로 브라우저 실행이 실패하면 같은 PR 창에 원인과 해당 URL이 표시되어야 합니다.");
+            if (Process.Calls != i + 1 || Process.LastStart is not { UseShellExecute: true } start || start.FileName != pr.Url)
+                throw new InvalidOperationException("선택한 PR의 URL을 기존처럼 셸로 열어야 합니다.");
+            if (!Log.Messages.Contains($"브라우저를 열지 못했습니다. 직접 여세요: {pr.Url}  ({errors[i].Message})"))
+                throw new InvalidOperationException("브라우저 실행 실패 원인과 URL은 기존처럼 로그에도 남아야 합니다.");
+
+            var url = Field<TextBox>(form, "_openUrl");
+            if (!Field<TableLayoutPanel>(form, "_openFailure").Visible || !url.Visible || !url.ReadOnly || !url.ShortcutsEnabled)
+                throw new InvalidOperationException("실패한 URL은 창에 보이고 선택해 복사할 수 있는 읽기 전용 입력란이어야 합니다.");
+            var copy = Field<Button>(form, "_copyUrl");
+            if (!copy.Visible || !copy.Enabled)
+                throw new InvalidOperationException("실패한 URL을 복사하는 버튼이 보여야 합니다.");
+            copy.PerformClick();
+            if (Clipboard.CopiedText != pr.Url)
+                throw new InvalidOperationException("URL 복사는 이전 PR이나 오류 문구가 아닌 방금 실패한 PR의 주소만 복사해야 합니다.");
+        }
+
+        Clipboard.Failure = new ExternalException("클립보드가 사용 중입니다.");
+        Field<Button>(form, "_copyUrl").PerformClick();
+        const string copyFailure = "URL을 복사하지 못했습니다. 주소를 선택해 복사하세요: 클립보드가 사용 중입니다.";
+        if (!HasText(form, copyFailure) || !HasText(form, second.Url) || !Log.Messages.Contains(copyFailure))
+            throw new InvalidOperationException("클립보드 복사가 실패해도 원인을 안내하고 직접 복사할 URL을 유지해야 합니다.");
+        Clipboard.Failure = null;
+
+        Process.Failure = null;
+        open.PerformClick();
+        if (Process.Calls != 3 || Field<TableLayoutPanel>(form, "_openFailure").Visible)
+            throw new InvalidOperationException("브라우저 재실행이 성공하면 이전 실패 안내와 URL 복사 영역을 숨겨야 합니다.");
     }
 
     static void RefreshKeepsCheckedPullRequests()
@@ -180,4 +243,31 @@ static class Log
 {
     public static readonly List<string> Messages = [];
     public static void Write(string message) => Messages.Add(message);
+}
+
+// 실제 폼의 Process.Start와 Clipboard.SetText만 대체해 브라우저나 클립보드를 건드리지 않는다.
+static class Process
+{
+    public static int Calls;
+    public static ProcessStartInfo? LastStart;
+    public static Exception? Failure;
+
+    public static void Start(ProcessStartInfo startInfo)
+    {
+        Calls++;
+        LastStart = startInfo;
+        if (Failure is not null) throw Failure;
+    }
+}
+
+static class Clipboard
+{
+    public static string? CopiedText;
+    public static ExternalException? Failure;
+
+    public static void SetText(string text)
+    {
+        if (Failure is not null) throw Failure;
+        CopiedText = text;
+    }
 }

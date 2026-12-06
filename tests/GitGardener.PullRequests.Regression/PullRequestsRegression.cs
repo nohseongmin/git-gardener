@@ -10,6 +10,9 @@ static class Program
     [STAThread]
     static void Main()
     {
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Control.CheckForIllegalCrossThreadCalls = true;
+
         // 실제 폼을 사용하되 승인과 GitHub 응답만 대체해 외부 PR을 건드리지 않는다.
         using var form = new PullRequestsForm();
         // 비동기 작업이 UI 스레드로 돌아올 수 있도록 숨겨진 창 핸들을 만든다.
@@ -45,9 +48,12 @@ static class Program
             throw new InvalidOperationException("목록 조회 실패 시 조회 오류와 이전 머지 결과를 함께 표시해야 합니다.");
 
         Runner.FailLoad = false;
-        Runner.Open[0] = conflicting with { Conflicting = false };
+        var resolved = conflicting with { Conflicting = false };
+        Runner.Open[0] = resolved;
         CallAndWait(form, "Load");
         CallAndWait(form, "MergeChecked");
+        if (MessageBox.Calls != 2 || !Runner.Attempted.SequenceEqual([mergeable, conflicting, resolved]))
+            throw new InvalidOperationException("재시도는 승인 후 충돌이 해소된 최신 PR 한 건만 처리해야 합니다.");
         if (!HasText(form, "머지 1건 완료") || HasText(form, expected) || list.Items.Count != 0)
             throw new InvalidOperationException("재시도가 모두 성공하면 이전 실패 내역 대신 성공 결과가 표시되고 목록은 비어야 합니다.");
 
@@ -100,15 +106,22 @@ static class Program
     {
         var action = typeof(PullRequestsForm).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"메서드를 찾지 못했습니다: {method}");
-        action.Invoke(form, null);
+        // DoEvents가 끝나면 UI 동기화 컨텍스트가 복원되므로 작업도 메시지 처리 안에서 시작한다.
+        var invoked = false;
+        form.BeginInvoke((Action)(() =>
+        {
+            action.Invoke(form, null);
+            invoked = true;
+        }));
         var elapsed = Stopwatch.StartNew();
-        while (Field<bool>(form, "_busy"))
+        do
         {
             if (elapsed.Elapsed > TimeSpan.FromSeconds(15))
                 throw new TimeoutException($"{method} 작업이 완료되지 않았습니다.");
             Application.DoEvents();
             Thread.Sleep(1);
         }
+        while (!invoked || Field<bool>(form, "_busy"));
     }
 
     static bool HasText(Control control, string text)

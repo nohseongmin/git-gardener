@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace GitGardener;
 
@@ -25,6 +26,13 @@ sealed class PullRequestsForm : Form
     readonly Button _open = new() { Text = "브라우저에서 열기", AutoSize = true };
     readonly Label _status = new() { AutoSize = true, Padding = new Padding(10, 6, 0, 0) };
     readonly Label _mergeResult = new() { Dock = DockStyle.Fill, AutoSize = true };
+    readonly Label _openError = new() { Dock = DockStyle.Fill, AutoSize = true };
+    readonly TextBox _openUrl = new() { Dock = DockStyle.Fill, ReadOnly = true };
+    readonly Button _copyUrl = new() { Text = "URL 복사", AutoSize = true };
+    readonly TableLayoutPanel _openFailure = new()
+    {
+        Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Visible = false,
+    };
 
     bool _busy;
 
@@ -40,13 +48,35 @@ sealed class PullRequestsForm : Form
         _merge.Click += (_, _) => MergeChecked();
         _open.Click += (_, _) => OpenSelected();
         _list.DoubleClick += (_, _) => OpenSelected();
+        _copyUrl.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(_openUrl.Text);
+            }
+            catch (ExternalException ex)
+            {
+                _status.Text = $"URL을 복사하지 못했습니다. 주소를 선택해 복사하세요: {ex.Message}";
+                Log.Write(_status.Text);
+            }
+        };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         buttons.Controls.AddRange([_refresh, _merge, _open, _status]);
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(8) };
+        _openFailure.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _openFailure.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _openFailure.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _openFailure.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _openFailure.Controls.Add(_openError, 0, 0);
+        _openFailure.SetColumnSpan(_openError, 2);
+        _openFailure.Controls.Add(_openUrl, 0, 1);
+        _openFailure.Controls.Add(_copyUrl, 1, 1);
+
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(8) };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.Controls.Add(
@@ -55,6 +85,7 @@ sealed class PullRequestsForm : Form
         root.Controls.Add(_list, 0, 1);
         root.Controls.Add(buttons, 0, 2);
         root.Controls.Add(_mergeResult, 0, 3);
+        root.Controls.Add(_openFailure, 0, 4);
         Controls.Add(root);
     }
 
@@ -160,9 +191,13 @@ sealed class PullRequestsForm : Form
         try
         {
             Process.Start(new ProcessStartInfo(pr.Url) { UseShellExecute = true });
+            _openFailure.Visible = false;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
+            _openError.Text = $"브라우저를 열지 못했습니다. 직접 여세요: {ex.Message}";
+            _openUrl.Text = pr.Url;
+            _openFailure.Visible = true;
             Log.Write($"브라우저를 열지 못했습니다. 직접 여세요: {pr.Url}  ({ex.Message})");
         }
     }

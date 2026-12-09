@@ -187,7 +187,11 @@ sealed class PullRequestsForm : Form
 
     void OpenSelected()
     {
-        if (_list.SelectedItem is not OpenPr pr) return;
+        if (_list.SelectedItem is not OpenPr pr)
+        {
+            _status.Text = "브라우저에서 열 PR을 선택하세요.";
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(pr.Url) { UseShellExecute = true });

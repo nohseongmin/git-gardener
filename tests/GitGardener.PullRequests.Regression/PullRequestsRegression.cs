@@ -78,6 +78,9 @@ static class Program
         open.PerformClick();
         if (Process.Calls != 0)
             throw new InvalidOperationException("선택한 PR이 없으면 브라우저를 실행하지 않아야 합니다.");
+        var status = Field<Label>(form, "_status");
+        if (status.Text != "브라우저에서 열 PR을 선택하세요." || !status.Visible)
+            throw new InvalidOperationException("열린 PR 목록에서 행을 선택하지 않고 열기를 누르면 선택 안내가 창에 표시되어야 합니다.");
 
         Exception[] errors =
         [
